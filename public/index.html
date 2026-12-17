@@ -27,9 +27,37 @@
 
 
 
+     <!-- Researcher Authentication Gate -->
+    <div id="container-auth">
+      <div id="auth-loading" class="well text-center">
+        <p>Checking researcher authentication...</p>
+      </div>
+      <div id="auth-login-box" class="well" style="display:none">
+        <h2>Researcher Sign In</h2>
+        <p class="auth-subtitle">Sign in with an authorized lab account to access and record experiment data.</p>
+        <hr />
+        <div id="auth-error" class="alert alert-danger" style="display:none" role="alert"></div>
+        <form id="auth-form">
+          <div class="form-group">
+            <label for="auth-email">Email</label>
+            <input id="auth-email" type="email" class="form-control" required autocomplete="username" placeholder="researcher@berkeley.edu" />
+          </div>
+          <div class="form-group">
+            <label for="auth-password">Password</label>
+            <input id="auth-password" type="password" class="form-control" required autocomplete="current-password" />
+          </div>
+          <button id="auth-submit" type="submit" class="btn btn-primary btn-lg btn-block">Sign In</button>
+        </form>
+      </div>
+    </div>
+
      <!-- Consent Page-->
-    <div id="container-consent">
+    <div id="container-consent" style="display:none">
       <div id="consent">
+          <div id="auth-status-bar" style="display:none">
+            <span>Signed in as <strong id="auth-user-email"></strong></span>
+            <button type="button" id="auth-signout-btn" class="btn btn-default btn-xs">Sign Out</button>
+          </div>
           <h1><b><u>Welcome</u></b></h1>
           <h2>but we need your consent... </h2> 
           <hr />
@@ -451,4 +479,5 @@
   <script src="firebase_backup_integration.js"></script>
   <script src="local_sink_client.js"></script>
   <script src="disk_writer.js"></script>
+  <script src="auto_scorer_client.js"></script>
 <script src="index_fluency.js"></script>

@@ -86,6 +86,7 @@ var subjTrials = {
     minusscore:[], // The score that should be minus when participants didn't answer the attention check correctly
                    // If the participant answers it correct >> 0; if not >> 1 / 3 / 5 / 7 / ......
     time:[], // The remaining time
+    travel:[], // The travel time whenever participants switch to a new category
     partshape:[], // The shape that participant chooses (string)
     partshapeNum:[], // The shape that participant chooses (int) 1 = circle; 2 = triangle; 3 = square; 0 = none
     trueshape:[], // The true shape that appears on the screen (string)
@@ -189,6 +190,10 @@ function checkInfo() {
     console.log(subject.condition);
     console.log(subject.handedness);
     console.log(values)
+    if (!firebase.auth().currentUser || firebase.auth().currentUser.isAnonymous) {
+        alert("Please sign in with an authorized researcher account before starting the experiment.");
+        return;
+    }
     if (!subject.id || !subject.age || !subject.sex || !subject.handedness) {
         alert("Please fill out your basic information!");
         return;
@@ -937,6 +942,7 @@ function startTrial() {
 function startCategory() {
     nowdate = new Date();
 
+    hidePATAScreens();
     svgContainer.select("#instruc3").attr("display", "none");
     svgContainer.select("#instruc2").attr("display", "none");
 	svgContainer.select("#money").attr("display", "none");
@@ -998,7 +1004,8 @@ function startCategory() {
 
 
 function practicetrial() {
-    // Hide all practice elements then show the current one
+    // Hide all practice and PATA elements then show the current one
+    hidePATAScreens();
     svgContainer.select("#practice1").attr("display", "none");
     svgContainer.select("#practice2").attr("display", "none");
     svgContainer.select("#practice3").attr("display", "none");
@@ -1056,13 +1063,20 @@ function practicetrial() {
     });
 }
 
-function startPATATest(trialNum) {
-    // Hide any leftover elements
-    svgContainer.select("#instruc1").attr("display", "none");
-    svgContainer.select("#instruc1_2").attr("display", "none");
-    svgContainer.select("#pata_between_trials").attr("display", "none");
+function hidePATAScreens() {
+    if (!svgContainer) return;
+    svgContainer.select("#pata_screen_title").attr("display", "none");
+    svgContainer.select("#pata_instructions").attr("display", "none");
     svgContainer.select("#pata_go").attr("display", "none");
     svgContainer.select("#pata_stop").attr("display", "none");
+    svgContainer.select("#pata_between_trials").attr("display", "none");
+}
+
+function startPATATest(trialNum) {
+    // Hide any leftover elements
+    hidePATAScreens();
+    svgContainer.select("#instruc1").attr("display", "none");
+    svgContainer.select("#instruc1_2").attr("display", "none");
     svgContainer.select("#instruc_practice").attr("display", "none");
 
     // Show instructions and prompt to press SPACE
@@ -1072,6 +1086,7 @@ function startPATATest(trialNum) {
 }
 
 function runPATATimer(trialNum) {
+    if (pataRunning) return;
     pataReady = false;
     pataRunning = true;
 
@@ -1079,7 +1094,7 @@ function runPATATimer(trialNum) {
     categoryname = 'pata-trial-' + trialNum;
 
     // Hide instructions, show GO
-    svgContainer.select("#pata_instructions").attr("display", "none");
+    hidePATAScreens();
     svgContainer.select("#instruc2").attr("display", "none");
     svgContainer.select("#pata_go").attr("display", "block");
 
@@ -1092,23 +1107,22 @@ function runPATATimer(trialNum) {
     d3.timer(function(elapsed) {
         if (elapsed >= pataTestDuration) {
             stopRecording();
-            pataRunning = false;
 
-            // Replace GO with STOP
+            // Replace GO with STOP (keep pataRunning=true until STOP finishes so SPACE cannot re-trigger PATA)
             svgContainer.select("#pata_go").attr("display", "none");
             svgContainer.select("#pata_stop").attr("display", "block");
 
             // After 1s remove STOP and show next screen
             setTimeout(function() {
-                svgContainer.select("#pata_stop").attr("display", "none");
+                hidePATAScreens();
 
                 if (trialNum === 1) {
                     gamephase = 0.5;
+                    pataRunning = false;
                     svgContainer.select("#pata_between_trials").attr("display", "block");
                 } else {
                     gamephase = 0.75;
-                    svgContainer.select("#pata_instructions").attr("display", "none");
-                    svgContainer.select("#pata_screen_title").attr("display", "none");
+                    pataRunning = false;
                     svgContainer.select("#instruc1").attr("display", "block");
                     svgContainer.select("#instruc1_2").attr("display", "block");
                     svgContainer.select("#instruc2").attr("display", "block");
@@ -1121,6 +1135,8 @@ function runPATATimer(trialNum) {
 }
 
 function handleKeyPress(event) {
+    if (event.repeat) return;
+
     if (event.key === 'Enter') {
         if (gamephase === 1) {
             svgContainer.select("#practice1").attr("display", "none");
@@ -1152,8 +1168,9 @@ function handleKeyPress(event) {
     }
 
     else if ((event.key === 'Space' || event.key === " ")) {
+        event.preventDefault();
         if (gamephase === -1) {
-            svgContainer.select("#pata_screen_title").attr("display", "none");
+            hidePATAScreens();
             svgContainer.select("#instruc2").attr("display", "none");
             gamephase = 0;
             startTrial();
@@ -1177,6 +1194,7 @@ function handleKeyPress(event) {
 
         else if (gamephase === 0.75) {
             // Practice instructions screen — hide and start practice
+            hidePATAScreens();
             svgContainer.select("#instruc1").attr("display", "none");
             svgContainer.select("#instruc1_2").attr("display", "none");
             svgContainer.select("#instruc2").attr("display", "none");
@@ -1243,6 +1261,7 @@ function handleKeyPress(event) {
                     subjTrials.totalscore = totalscore;
                     subject.currTrial = trial;
                     subjTrials.money = money;
+                    subjTrials.scoringMode = window.AutoScorer ? AutoScorer.getScoringMode() : 'manual';
     
                     recordTrialSubj(trialcollection, subjTrials);
                     createSubject(subjectcollection, subject);
@@ -1267,24 +1286,7 @@ function handleKeyPress(event) {
     }
 
     else if (event.key === '1' && !isInDelay && (gamephase === 3 || gamephase === 6 || gamephase === 1)) {
-        score++;
-        totalscore++;
-
-        money = totalscore * 0.05;
-        money = (totalscore * 0.05).toFixed(2);
-
-        if (gamephase === 3) {
-            scoredate = new Date();
-            scoreTime = scoredate - startdate;
-            subjTrials.scoreTime.push(scoreTime);
-
-            console.log('score time: ' + scoreTime);
-
-            if (money < 0) {
-                money = 0;
-            }
-
-        }
+        applyFluencyPoint('manual');
     }
 
     else if (gamephase === 4) {
@@ -1382,6 +1384,7 @@ function showMoney() {
     isInDelay = true;
     document.removeEventListener('keydown', handleKeyPress);
 
+    hidePATAScreens();
     svgContainer.select("#category").attr("display", "none");
     svgContainer.select("#score").attr("display", "none");
     svgContainer.select("#time").attr("display", "none");
@@ -1389,6 +1392,7 @@ function showMoney() {
     svgContainer.select("#enter").attr("display", "none");
     svgContainer.select("#practice1").attr("display", "none");
     svgContainer.select("#practice2").attr("display", "none");
+    clearPlusOneFeedback();
 
     subjTrials.money = money;
 
@@ -1536,6 +1540,139 @@ function attentionResponse() {
     setTimeout(nextTrial, 500);
 }
 
+// Active "+1" popups tracked to prevent overlap during rapid bursts
+var activePlusOnes = [];
+
+function clearPlusOneFeedback() {
+    activePlusOnes = [];
+    if (svgContainer) {
+        svgContainer.selectAll('.plus-one-feedback').remove();
+    }
+}
+
+function showScoreFeedback(isCorrect) {
+    if (!svgContainer) return;
+
+    var now = Date.now();
+    var durationMs = 900;
+    activePlusOnes = activePlusOnes.filter(function (p) {
+        return p.expiresAt > now;
+    });
+
+    var baseX = screen_width / 2;
+    var baseY = isCorrect ? Math.max(70, screen_height / 3 - 75) : Math.max(70, screen_height / 3 - 85);
+    var jitterX = Math.min(150, screen_width * 0.14);
+    var jitterY = isCorrect ? 28 : 20;
+    var minDist = 56;
+
+    var bestX = baseX;
+    var bestY = baseY;
+    var bestMinDist = -1;
+
+    for (var attempt = 0; attempt < 12; attempt++) {
+        var cx = baseX + (Math.random() * 2 - 1) * jitterX;
+        var cy = Math.max(55, baseY + (Math.random() * 2 - 1) * jitterY);
+
+        var nearest = Infinity;
+        for (var i = 0; i < activePlusOnes.length; i++) {
+            var dx = cx - activePlusOnes[i].x;
+            var dy = cy - activePlusOnes[i].y;
+            var dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < nearest) nearest = dist;
+        }
+
+        if (nearest >= minDist) {
+            bestX = cx;
+            bestY = cy;
+            break;
+        }
+        if (nearest > bestMinDist) {
+            bestMinDist = nearest;
+            bestX = cx;
+            bestY = cy;
+        }
+    }
+
+    activePlusOnes.push({ x: bestX, y: bestY, expiresAt: now + durationMs });
+
+    var midY = isCorrect ? (bestY - 16) : (bestY + 12);
+    var endY = isCorrect ? (bestY - 48) : (bestY + 34);
+
+    svgContainer.append('text')
+        .attr('class', 'plus-one-feedback')
+        .attr('text-anchor', 'middle')
+        .attr('x', bestX)
+        .attr('y', bestY)
+        .attr('font-size', '44')
+        .attr('font-weight', 'bold')
+        .attr('font-family', 'Arial')
+        .attr('fill', isCorrect ? '#16a34a' : '#dc2626')
+        .style('pointer-events', 'none')
+        .style('opacity', 1)
+        .text(isCorrect ? '+1' : '0')
+        .transition()
+        .duration(250)
+        .ease('cubic-out')
+        .attr('y', midY)
+        .transition()
+        .duration(650)
+        .ease('cubic-in')
+        .attr('y', endY)
+        .style('opacity', 0)
+        .remove();
+}
+
+function showPlusOneFeedback() {
+    showScoreFeedback(true);
+}
+
+function showZeroFeedback() {
+    showScoreFeedback(false);
+}
+
+// Helper used by both manual '1' key and local AutoScorer to award 1 point
+function applyFluencyPoint(source) {
+    if (isInDelay || !(gamephase === 3 || gamephase === 6 || gamephase === 1)) {
+        return;
+    }
+    score++;
+    totalscore++;
+
+    money = totalscore * 0.05;
+    money = (totalscore * 0.05).toFixed(2);
+
+    if (gamephase === 3 || gamephase === 6) {
+        scoredate = new Date();
+        scoreTime = scoredate - startdate;
+        subjTrials.scoreTime.push(scoreTime);
+
+        console.log('score time (' + source + '): ' + scoreTime);
+
+        if (money < 0) {
+            money = 0;
+        }
+    }
+
+    // Immediate visual feedback without waiting for next d3.timer frame
+    if (svgContainer) {
+        svgContainer.select("#score").text("Score: " + score);
+        svgContainer.select("#total").text('Total Score: ' + totalscore);
+        showPlusOneFeedback();
+    }
+
+    if (source === 'manual' && window.AutoScorer) {
+        AutoScorer.recordManualScore();
+    }
+}
+
+function getActiveFluencyCategoryName() {
+    if (gamephase === 1) {
+        var practiceCategories = ['TREES', 'COUNTRIES', 'TYPES OF PIE', 'CITIES'];
+        return practiceCategories[practiceTrial - 1] || 'PRACTICE';
+    }
+    return categoryname;
+}
+
 // Function to start recording and recognizing speech
 function startRecording() {
     csvContent = "Word,Time\n";
@@ -1557,6 +1694,27 @@ function startRecording() {
             };
             mediaRecorder.start();
             console.log('Recording started');
+
+            // Stream 16 kHz PCM to local auto-scorer (only during fluency trials, not PATA)
+            if (window.AutoScorer && (gamephase === 1 || gamephase === 3 || gamephase === 6)) {
+                AutoScorer.startCategory({
+                    subjectId: (subject && subject.id) ? subject.id : 'unknown',
+                    category: getActiveFluencyCategoryName(),
+                    blockNumber: blockNumber,
+                    trialNum: trial,
+                    isPractice: gamephase === 1,
+                    stream: stream,
+                    onScore: function (msg) {
+                        if (msg && msg.score === 1) {
+                            applyFluencyPoint('auto');
+                        } else if (msg && msg.score === 0 && msg.reason !== 'filler') {
+                            if (!isInDelay && (gamephase === 3 || gamephase === 6 || gamephase === 1)) {
+                                showZeroFeedback();
+                            }
+                        }
+                    }
+                });
+            }
 
             // Initialize speech recognition
             recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
@@ -1595,6 +1753,9 @@ function startRecording() {
 
 // Function to stop recording and recognizing speech
 function stopRecording() {
+    if (window.AutoScorer) {
+        AutoScorer.stopCategory();
+    }
     if (isRecording) {
         mediaRecorder.stop();
         recognition.stop();
@@ -1730,6 +1891,7 @@ function nextTrial(){
     subjTrials.trialNum = trial;
     subjTrials.categoryname = categoryname;
     subjTrials.totalscore = totalscore;
+    subjTrials.scoringMode = window.AutoScorer ? AutoScorer.getScoringMode() : 'manual';
 
     // Increment the trial count
     trial += 1;
@@ -1803,6 +1965,7 @@ function startGame() {
 function endEarly() {
 
     closeFullScreen();
+    hidePATAScreens();
     $('html').css('cursor', 'auto');
     $('body').css('cursor', 'auto');
     $('body').css('background-color', 'white');
@@ -1812,6 +1975,7 @@ function endEarly() {
     d3.select('#score').attr('display', 'none');
     d3.select('#total').attr('display', 'none');
     d3.select('#time').attr('display', 'none');
+    clearPlusOneFeedback();
 
     svgContainer.select("#check1").attr("display", "none");
     svgContainer.select("#check2").attr("display", "none");
@@ -1831,6 +1995,7 @@ function endBlock() {
 	blockTransitionInProgress = true;
 	// closeFullScreen();
 	console.log ("ENTERING endBlock Function")
+    hidePATAScreens();
     $('html').css('cursor', 'auto');
     $('body').css('cursor', 'auto');
     $('body').css('background-color', 'white');
@@ -1846,6 +2011,7 @@ function endBlock() {
     d3.select('#score').attr('display', 'none');
     d3.select('#total').attr('display', 'none');
     d3.select('#time').attr('display', 'none');
+    clearPlusOneFeedback();
 
     d3.select("#check1").attr("display", "none");
     d3.select("#check2").attr("display", "none");
@@ -1885,6 +2051,7 @@ function endGame() {
 	blockTransitionInProgress = true;
 
     closeFullScreen();
+    hidePATAScreens();
 
     $('html').css('cursor', 'auto');
     $('body').css('cursor', 'auto');
@@ -1904,6 +2071,7 @@ function endGame() {
     d3.select('#score').attr('display', 'none');
     d3.select('#total').attr('display', 'none');
     d3.select('#time').attr('display', 'none');
+    clearPlusOneFeedback();
 
     d3.select("#check1").attr("display", "none");
     d3.select("#check2").attr("display", "none");
@@ -1918,14 +2086,184 @@ function endGame() {
 	}, 10000);
 }
 
+const APP_CONTAINERS = [
+    'container-consent',
+    'container-instructions1',
+    'container-instructions2',
+    'container-instructions3',
+    'container-instructions4',
+    'container-instructions-flow',
+    'container-info',
+    'container-exp',
+    'container-end-block',
+    'container-not-an-ad',
+    'container-failed',
+    'final-page'
+];
+
+function initResearcherAuth() {
+    const authContainer = document.getElementById('container-auth');
+    const authLoading = document.getElementById('auth-loading');
+    const authLoginBox = document.getElementById('auth-login-box');
+    const authError = document.getElementById('auth-error');
+    const authForm = document.getElementById('auth-form');
+    const authEmailInput = document.getElementById('auth-email');
+    const authPasswordInput = document.getElementById('auth-password');
+    const authSubmitBtn = document.getElementById('auth-submit');
+    const authStatusBar = document.getElementById('auth-status-bar');
+    const authUserEmail = document.getElementById('auth-user-email');
+    const authSignoutBtn = document.getElementById('auth-signout-btn');
+    const consentContainer = document.getElementById('container-consent');
+
+    let authInitialized = false;
+
+    function showAuthError(message) {
+        if (!authError) return;
+        authError.textContent = message;
+        authError.style.display = 'block';
+    }
+
+    function clearAuthError() {
+        if (!authError) return;
+        authError.textContent = '';
+        authError.style.display = 'none';
+    }
+
+    function hideAllAppContainers() {
+        APP_CONTAINERS.forEach(function (id) {
+            const el = document.getElementById(id);
+            if (el) {
+                el.style.display = 'none';
+            }
+        });
+    }
+
+    function mapAuthErrorMessage(err) {
+        const code = err && err.code ? err.code : '';
+        switch (code) {
+            case 'auth/user-not-found':
+            case 'auth/wrong-password':
+            case 'auth/invalid-credential':
+                return 'Invalid email or password.';
+            case 'auth/invalid-email':
+                return 'Please enter a valid email address.';
+            case 'auth/too-many-requests':
+                return 'Too many failed sign-in attempts. Please wait a moment and try again.';
+            case 'auth/operation-not-allowed':
+                return 'Email/Password sign-in is not enabled in Firebase Console (Authentication → Sign-in method).';
+            case 'auth/network-request-failed':
+                return 'Network error while signing in. Please check your connection and try again.';
+            default:
+                return (err && err.message) ? err.message : 'Sign-in failed. Please try again.';
+        }
+    }
+
+    if (authForm) {
+        authForm.addEventListener('submit', function (event) {
+            event.preventDefault();
+            clearAuthError();
+
+            const email = authEmailInput ? authEmailInput.value.trim() : '';
+            const password = authPasswordInput ? authPasswordInput.value : '';
+
+            if (!email || !password) {
+                showAuthError('Please enter both email and password.');
+                return;
+            }
+
+            if (authSubmitBtn) {
+                authSubmitBtn.disabled = true;
+                authSubmitBtn.textContent = 'Signing in...';
+            }
+
+            firebase.auth().signInWithEmailAndPassword(email, password)
+                .catch(function (err) {
+                    showAuthError(mapAuthErrorMessage(err));
+                    if (authPasswordInput) {
+                        authPasswordInput.value = '';
+                    }
+                    if (authSubmitBtn) {
+                        authSubmitBtn.disabled = false;
+                        authSubmitBtn.textContent = 'Sign In';
+                    }
+                });
+        });
+    }
+
+    if (authSignoutBtn) {
+        authSignoutBtn.addEventListener('click', function () {
+            firebase.auth().signOut().catch(function (err) {
+                console.error('Sign out failed:', err);
+            });
+        });
+    }
+
+    try {
+        firebase.auth().onAuthStateChanged(function (user) {
+            if (authLoading) {
+                authLoading.style.display = 'none';
+            }
+
+            if (user && !user.isAnonymous) {
+                if (authUserEmail) {
+                    authUserEmail.textContent = user.email || user.uid;
+                }
+                if (authStatusBar) {
+                    authStatusBar.style.display = 'flex';
+                }
+                if (authPasswordInput) {
+                    authPasswordInput.value = '';
+                }
+                clearAuthError();
+                if (authSubmitBtn) {
+                    authSubmitBtn.disabled = false;
+                    authSubmitBtn.textContent = 'Sign In';
+                }
+
+                const authVisible = authContainer && authContainer.style.display !== 'none';
+                if (!authInitialized || authVisible) {
+                    if (authContainer) {
+                        authContainer.style.display = 'none';
+                    }
+                    if (consentContainer) {
+                        consentContainer.style.display = 'block';
+                    }
+                }
+                authInitialized = true;
+            } else {
+                if (user && user.isAnonymous) {
+                    firebase.auth().signOut();
+                    return;
+                }
+                hideAllAppContainers();
+                if (authStatusBar) {
+                    authStatusBar.style.display = 'none';
+                }
+                if (authContainer) {
+                    authContainer.style.display = 'block';
+                }
+                if (authLoginBox) {
+                    authLoginBox.style.display = 'block';
+                }
+                if (authSubmitBtn) {
+                    authSubmitBtn.disabled = false;
+                    authSubmitBtn.textContent = 'Sign In';
+                }
+                authInitialized = true;
+            }
+        });
+    } catch (err) {
+        console.error('Firebase Auth initialization error:', err);
+        if (authLoading) {
+            authLoading.style.display = 'none';
+        }
+        if (authLoginBox) {
+            authLoginBox.style.display = 'block';
+        }
+        showAuthError('Firebase Authentication failed to initialize. Please serve this site via Firebase Hosting or localhost.');
+    }
+}
+
 document.addEventListener('DOMContentLoaded', function () {
-    // // 🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥
-    // // The Firebase SDK is initialized and available here!
-    //
-    // firebase.auth().onAuthStateChanged(user => { });
-    // firebase.database().ref('/path/to/ref').on('value', snapshot => { });
-    // firebase.messaging().requestPermission().then(() => { });
-    // firebase.storage().ref('/path/to/ref').getDownloadURL().then(() => { });
-    //
-    // // 🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥
+    initResearcherAuth();
 });

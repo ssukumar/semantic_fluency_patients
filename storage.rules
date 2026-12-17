@@ -1,10 +1,24 @@
 rules_version = '2';
 
-// Craft rules based on data in your Firestore database
-// allow write: if firestore.get(
-//    /databases/(default)/documents/users/$(request.auth.uid)).data.isAdmin;
 service firebase.storage {
   match /b/{bucket}/o {
+    function isAuthenticated() {
+      // Strictly requires an Email/Password authenticated Firebase user (blocks anonymous users).
+      // To restrict further to specific lab accounts, uncomment and list allowed emails:
+      //   && request.auth.token.email in ['researcher@berkeley.edu']
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'password';
+    }
+
+    match /transcripts/{allPaths=**} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /audio-recordings/{allPaths=**} {
+      allow read, write: if isAuthenticated();
+    }
+
+    // Deny access to all other storage paths by default
     match /{allPaths=**} {
       allow read, write: if false;
     }
